@@ -65,36 +65,26 @@ object WidgetBitmapFactory {
 
         val imgFile = overlayImagePath?.let { File(it) }
         if (imgFile != null && imgFile.exists() && overlayMode != ProgressOverlayMode.NONE) {
-            val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val srcImg = BitmapFactory.decodeFile(imgFile.absolutePath, opts)
             if (srcImg != null) {
                 val alphaByte = (overlayAlpha.coerceIn(0f, 1f) * 255).toInt()
                 when (overlayMode) {
-                    ProgressOverlayMode.FILL_MASK -> {
-                        if (fillWidth > 0f) {
-                            canvas.save()
-                            val clipPath = Path().apply {
-                                addRoundRect(0f, 0f, fillWidth, heightPx.toFloat(), radius, radius, Path.Direction.CW)
-                            }
-                            canvas.clipPath(clipPath)
-                            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                                alpha = alphaByte
-                            }
-                            canvas.drawBitmap(srcImg, null, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), paint)
-                            canvas.restore()
-                        }
+                    ProgressOverlayMode.FILL_MASK -> if (fillWidth > 0f) {
+                        canvas.save()
+                        canvas.clipPath(Path().apply {
+                            addRoundRect(0f, 0f, fillWidth, heightPx.toFloat(), radius, radius, Path.Direction.CW)
+                        })
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaByte }
+                        canvas.drawBitmap(srcImg, null, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), paint)
+                        canvas.restore()
                     }
                     ProgressOverlayMode.FULL_TRACK -> {
                         canvas.save()
-                        val clipPath = Path().apply {
+                        canvas.clipPath(Path().apply {
                             addRoundRect(0f, 0f, widthPx.toFloat(), heightPx.toFloat(), radius, radius, Path.Direction.CW)
-                        }
-                        canvas.clipPath(clipPath)
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                            alpha = alphaByte
-                        }
+                        })
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaByte }
                         canvas.drawBitmap(srcImg, null, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), paint)
                         canvas.restore()
                     }
@@ -104,11 +94,8 @@ object WidgetBitmapFactory {
                         val cy = heightPx / 2f
                         val r = size / 2f
                         canvas.save()
-                        val circlePath = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
-                        canvas.clipPath(circlePath)
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                            alpha = alphaByte
-                        }
+                        canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaByte }
                         canvas.drawBitmap(srcImg, null, RectF(cx - r, cy - r, cx + r, cy + r), paint)
                         canvas.restore()
                     }
@@ -123,12 +110,28 @@ object WidgetBitmapFactory {
 
     fun loadVisualBitmap(
         config: StateVisualConfig,
-        targetWidthPx: Int = 320,
-        targetHeightPx: Int = 320,
+        targetWidthPx: Int = 360,
+        targetHeightPx: Int = 360,
         cornerRadiusRatio: Float = 0.24f,
         preserveAspectRatio: Boolean = true
     ): Bitmap? {
         val path = config.localFilePath ?: return null
+        return loadCroppedRoundedBitmap(
+            path = path,
+            targetWidthPx = targetWidthPx,
+            targetHeightPx = targetHeightPx,
+            cornerRadiusRatio = cornerRadiusRatio,
+            preserveAspectRatio = preserveAspectRatio
+        )
+    }
+
+    fun loadCroppedRoundedBitmap(
+        path: String,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        cornerRadiusRatio: Float,
+        preserveAspectRatio: Boolean
+    ): Bitmap? {
         val file = File(path)
         if (!file.exists()) return null
 
@@ -163,18 +166,13 @@ object WidgetBitmapFactory {
         val canvas = Canvas(result)
         val radiusPx = min(outW, outH) * cornerRadiusRatio.coerceIn(0f, 0.5f)
 
-        val clipPath = Path().apply {
+        canvas.clipPath(Path().apply {
             addRoundRect(0f, 0f, outW.toFloat(), outH.toFloat(), radiusPx, radiusPx, Path.Direction.CW)
-        }
-        canvas.clipPath(clipPath)
+        })
 
         val srcW = decoded.width.toFloat()
         val srcH = decoded.height.toFloat()
-        val scale = if (preserveAspectRatio) {
-            min(outW / srcW, outH / srcH)
-        } else {
-            max(outW / srcW, outH / srcH)
-        }
+        val scale = if (preserveAspectRatio) min(outW / srcW, outH / srcH) else max(outW / srcW, outH / srcH)
         val drawW = srcW * scale
         val drawH = srcH * scale
         val left = (outW - drawW) / 2f
@@ -187,37 +185,85 @@ object WidgetBitmapFactory {
         return result
     }
 
-    fun createGlassSurfaceBitmap(
-        widthPx: Int = 720,
-        heightPx: Int = 720,
-        baseColor: Int,
-        cornerRadiusPx: Float = 68f,
-        highlightAlpha: Int = 46
+    fun createRichLiquidGlassBitmap(
+        widthPx: Int = 800,
+        heightPx: Int = 800,
+        cfg: LiquidCustomConfig,
+        stateAccentHex: String
     ): Bitmap {
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
-        val r = cornerRadiusPx.coerceAtLeast(0f)
+        val r = cfg.cornerRadiusPx.coerceAtLeast(0f)
 
-        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = baseColor
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(rect, r, r, basePaint)
+        canvas.clipPath(Path().apply {
+            addRoundRect(rect, r, r, Path.Direction.CW)
+        })
 
-        val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, 0f, heightPx * 0.65f,
-                intArrayOf(
-                    Color.argb(highlightAlpha.coerceIn(0, 255), 255, 255, 255),
-                    Color.argb(0, 255, 255, 255)
-                ),
-                null,
-                Shader.TileMode.CLAMP
+        val bgPath = cfg.bgPhotoPath
+        var hasBgPhoto = false
+        if (!bgPath.isNullOrBlank() && File(bgPath).exists()) {
+            val bgBmp = loadCroppedRoundedBitmap(
+                path = bgPath,
+                targetWidthPx = widthPx,
+                targetHeightPx = heightPx,
+                cornerRadiusRatio = 0f,
+                preserveAspectRatio = false
             )
+            if (bgBmp != null) {
+                hasBgPhoto = true
+                val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(bgBmp, null, rect, photoPaint)
+                bgBmp.recycle()
+
+                val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((cfg.bgPhotoDimAlpha * 255).toInt(), 10, 14, 24)
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRect(rect, dimPaint)
+            }
+        }
+
+        val effectiveGlassAlpha = if (hasBgPhoto) (cfg.glassAlpha * 0.55f) else cfg.glassAlpha
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = WidgetStyleStore.applyAlpha(cfg.preset.baseHex, effectiveGlassAlpha)
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(rect, r, r, sheenPaint)
+        canvas.drawRect(rect, basePaint)
+
+        if (cfg.glowIntensity > 0.01f) {
+            val glowAlpha = (cfg.glowIntensity * 140).toInt().coerceIn(0, 200)
+            val c1 = WidgetStyleStore.applyAlpha(cfg.preset.glowStartHex, glowAlpha / 255f)
+            val c2 = WidgetStyleStore.applyAlpha(stateAccentHex, (glowAlpha * 0.85f) / 255f)
+            val c3 = WidgetStyleStore.applyAlpha(cfg.preset.glowEndHex, 0f)
+
+            val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, widthPx.toFloat(), heightPx.toFloat(),
+                    intArrayOf(c1, c2, c3),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                style = Paint.Style.FILL
+            }
+            canvas.drawRect(rect, auroraPaint)
+        }
+
+        if (cfg.highlightAlpha > 0) {
+            val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, 0f, heightPx * 0.58f,
+                    intArrayOf(
+                        Color.argb(cfg.highlightAlpha.coerceIn(0, 255), 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                style = Paint.Style.FILL
+            }
+            canvas.drawRect(rect, sheenPaint)
+        }
 
         return bmp
     }
